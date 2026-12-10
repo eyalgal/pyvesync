@@ -767,8 +767,10 @@ class VeSyncAirEleva(VeSyncAirBaseV2):  # pylint: disable=too-many-ancestors
 
     The `getPurifierStatus` response of the Eleva 500X is a cloud snapshot that
     can lag the device by several minutes, while the `deviceProp` field of the
-    device list is current. `get_details` overlays `deviceProp` on the snapshot
-    for power, mode, fan level, auto profile and air quality values.
+    device list is usually current. `get_details` overlays `deviceProp` on the
+    snapshot for power, mode, fan level and auto profile. Air quality values
+    (AQ level, PM, AQI, VOC, NO2) come from the snapshot only, because the
+    `deviceProp` copy of them can stay frozen for hours.
 
     Settings that are only in the snapshot (child lock, display, light
     detection, Quiet Period, indicator ring and timer) are held at their new
@@ -889,20 +891,8 @@ class VeSyncAirEleva(VeSyncAirBaseV2):  # pylint: disable=too-many-ancestors
             self.state.fan_level = 0 if fan_level == 255 else fan_level  # noqa: PLR2004
         if prop.get('manualSpeedLevel') is not None:
             self.state.fan_set_level = prop['manualSpeedLevel']
-        if prop.get('AQLevel') is not None:
-            self.state.air_quality_level = prop['AQLevel']
         if prop.get('healthProtectMode') is not None:
             self.state.auto_profile = self.AUTO_PROFILES.get(prop['healthProtectMode'])
-        for key, attr in (
-            ('PM1', 'pm1'),
-            ('PM25', 'pm25'),
-            ('PM10', 'pm10'),
-            ('AQI', 'aqi'),
-            ('VOC', 'voc'),
-            ('NO2', 'no2'),
-        ):
-            if prop.get(key) is not None:
-                setattr(self.state, attr, prop[key])
 
     async def get_details(self) -> None:
         """Get the status snapshot, then overlay current `deviceProp` values.

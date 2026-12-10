@@ -340,7 +340,9 @@ class TestEleva300XPurifier(TestBase):
         self.run_in_loop(purifier.get_details)
 
         state = purifier.state
-        assert (state.pm25, state.aqi) == (7, 30)
+        details = call_json_purifiers.PURIFIER_DETAILS[self.setup_entry]
+        assert state.mode == "manual"
+        assert (state.pm25, state.aqi) == (details["PM25"], details["AQI"])
         assert state.voc is None
         assert state.no2 is None
         assert state.carbon_filter_life == 97
@@ -357,7 +359,7 @@ class TestElevaPurifier(TestBase):
         return {"code": 0, "msg": "request success", "result": {"list": [device]}}
 
     def test_details_overlays_device_prop(self):
-        """Values from deviceProp replace the stale snapshot values."""
+        """deviceProp replaces power, mode and fan; air quality stays from the snapshot."""
         device_prop = {
             "powerSwitch": 1,
             "workMode": "sleep",
@@ -379,12 +381,22 @@ class TestElevaPurifier(TestBase):
         self.run_in_loop(purifier.get_details)
 
         state = purifier.state
+        details = call_json_purifiers.PURIFIER_DETAILS[self.setup_entry]
         assert state.mode == "sleep"
         assert state.fan_level == 1
         assert state.fan_set_level == 2
-        assert state.air_quality_level == 3
-        assert (state.pm1, state.pm25, state.pm10) == (41, 42, 43)
-        assert (state.aqi, state.voc, state.no2) == (144, 145, 6)
+        # deviceProp air quality can stay frozen for hours, so it is ignored.
+        assert state.air_quality_level == details["AQLevel"]
+        assert (state.pm1, state.pm25, state.pm10) == (
+            details["PM1"],
+            details["PM25"],
+            details["PM10"],
+        )
+        assert (state.aqi, state.voc, state.no2) == (
+            details["AQI"],
+            details["VOC"],
+            details["NO2"],
+        )
         # Snapshot-only fields still come from getPurifierStatus.
         assert state.carbon_filter_life == 97
         assert state.pre_filter_life == 90
@@ -403,8 +415,8 @@ class TestElevaPurifier(TestBase):
             "msg": "request success",
             "result": {
                 "list": [
-                    {"cid": first.cid, "deviceProp": {"PM25": 11}},
-                    {"cid": second.cid, "deviceProp": {"PM25": 22}},
+                    {"cid": first.cid, "deviceProp": {"manualSpeedLevel": 3}},
+                    {"cid": second.cid, "deviceProp": {"manualSpeedLevel": 4}},
                 ]
             },
         }
@@ -420,7 +432,7 @@ class TestElevaPurifier(TestBase):
         endpoints = [call.args[0] for call in self.mock_api.call_args_list]
         assert endpoints.count("/cloud/v1/deviceManaged/devices") == 1
         assert len(endpoints) == 3
-        assert (first.state.pm25, second.state.pm25) == (11, 22)
+        assert (first.state.fan_set_level, second.state.fan_set_level) == (3, 4)
 
     def test_device_props_reused_within_window(self):
         """A device list result is reused briefly, then requested again."""
